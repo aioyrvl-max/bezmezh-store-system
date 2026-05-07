@@ -1,0 +1,111 @@
+// parsers/yakaboo/collector.js (ESM)
+// Завантажує sitemap Yakaboo через повноцінний браузер (Puppeteer),
+// щоб обійти жорстке блокування Cloudflare / WAF.
+
+import { Database } from "@book-eco/shared/db.js";
+import { launchPuppeteer } from "@book-eco/shared/browser.js";
+import { logLine, sleep } from "@book-eco/shared/utils.js";
+
+const DB_NAME = "yakaboo.sqlite";
+// НОВА АДРЕСА МАТЕРИНСЬКОЇ МАПИ YAKABOO
+const SITEMAP_URL = "https://www.yakaboo.ua/sitemap.xml";
+
+// Витягуємо посилання через регулярний вираз
+function extractLocs(xml) {
+  const result = [];
+  const re = /<loc>\s*(.*?)\s*<\/loc>/gi;
+  let m;
+  while ((m = re.exec(xml)) !== null) {
+    const u = (m[1] || "").trim();
+    if (u) result.push(u);
+  }
+  return result;
+}
+
+// Функція для завантаження сторінки з очікуванням перевірок Cloudflare
+async function fetchXmlViaPuppeteer(page, url) {
+  await page.goto(url, { waitUntil: "domcontentloaded", timeout: 60000 });
+  
+  let content = await page.content();
+  
+  // Перевірка на реальну відсутність файлу (404 Not Found)
+  if (content.includes("<title>Not Found</title>") || content.includes("404 Not Found")) {
+    throw new Error(`Сторінка не знайдена (Справжня 404 помилка). URL: ${url}`);
+  }
+  
+  // Якщо Cloudflare видав "Just a moment", чекаємо і перезавантажуємо
+  if (content.toLowerCase().includes("just a moment") || content.toLowerCase().includes("cf-challenge")) {
+    logLine("🛡️", `Cloudflare виявлено на ${url}. Чекаємо 10 секунд...`);
+    await sleep(10000);
+    content = await page.content();
+  }
+  
+  return content;
+}
+
+async function main() {
+  logLine("🚀", `Запуск збору посилань: Yakaboo (через браузер)`);
+  const db = new Database(DB_NAME);
+  await db.connect();
+  await db.ensureStandardTables("yakabooBooks");
+
+  // Запускаємо "невидимий" браузер
+  const { browser, createPage } = await launchPuppeteer(true, true);
+  const page = await createPage();
+
+  logLine("📥", `Завантаження індексу мапи сайту: ${SITEMAP_URL}`);
+  
+  try {
+    const indexXml = await fetchXmlViaPuppeteer(page, SITEMAP_URL);
+    const subSitemaps = extractLocs(indexXml);
+    
+    // Перевіряємо, чи це Sitemap Index, чи звичайний Sitemap
+    const isIndex = indexXml.includes("<sitemapindex") || indexXml.includes("sitemapindex");
+    
+    // Фільтр для товарів Yakaboo (вони зазвичай мають .html на кінці)
+    // Розширив регулярку, щоб вона ловила і нові формати лінків, якщо Yakaboo їх змінив
+    const regex = /https:\/\/www\.yakaboo\.ua\/ua\/([^<>]*?\.html|[^<>]*?\/product\/[^<>]*?|[^<>]*?\/view\/[^<>]*?)/;
+    let allLinks = new Set();
+    
+    if (isIndex && subSitemaps.length > 0) {
+      logLine("📂", `Знайдено ${subSitemaps.length} вкладених Sitemap. Обробляємо...`);
+      
+      for (let i = 0; i < subSitemaps.length; i++) {
+        const smUrl = subSitemaps[i];
+        logLine("⏳", `[${i + 1}/${subSitemaps.length}] Читання: ${smUrl}`);
+        
+        try {
+          const smXml = await fetchXmlViaPuppeteer(page, smUrl);
+          const links = extractLocs(smXml).filter(u => regex.test(u));
+          
+          links.forEach(l => allLinks.add(l));
+        } catch (e) {
+          logLine("⚠️", `Пропущено підкарту ${smUrl}: ${e.message}`);
+        }
+        await sleep(1500); // Пауза, щоб не тригерити захист
+      }
+    } else {
+      logLine("📂", `Це звичайна мапа сайту (не індекс). Читаємо посилання...`);
+      const links = extractLocs(indexXml).filter(u => regex.test(u));
+      links.forEach(l => allLinks.add(l));
+    }
+
+    const urlsArray = Array.from(allLinks);
+    if (urlsArray.length > 0) {
+      logLine("📊", `Загалом знайдено товарних посилань: ${urlsArray.length}`);
+      const inserted = await db.insertNewUrls(urlsArray);
+      logLine("✅", `Нових посилань додано в базу: ${inserted}`);
+    } else {
+      logLine("⚠️", "Не знайдено жодного посилання. Можливо, фільтр не пропустив нові URL.");
+    }
+  } catch (err) {
+    logLine("❌", `Критична помилка: ${err.message}`);
+  } finally {
+    await page.close();
+    await browser.close();
+    await db.close();
+    logLine("🏁", "Збір завершено!");
+  }
+}
+
+main();

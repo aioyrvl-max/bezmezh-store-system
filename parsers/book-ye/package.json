@@ -1,0 +1,7 @@
+{
+  "name": "@book-eco/parser-book-ye",
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": { "start:links": "node collector.js", "start:books": "node parser.js", "start:check": "node checker.js" },
+  "dependencies": { "@book-eco/shared": "*" }
+}

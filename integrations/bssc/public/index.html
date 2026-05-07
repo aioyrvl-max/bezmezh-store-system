@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BSSC Panel v2.5 (Responsive)</title>
+    <script src="/socket.io/socket.io.js"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        :root { --bg: #121212; --card: #1e1e1e; --accent: #3498db; --success: #2ecc71; --danger: #e74c3c; --border: #333; }
+        
+        * { box-sizing: border-box; }
+        
+        body { 
+            background: var(--bg); color: #e0e0e0; font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; 
+            display: flex; gap: 15px; padding: 15px; margin: 0; 
+            height: 100vh; overflow: hidden; 
+        }
+        
+        /* Симетрія для десктопа */
+        .main-panel { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 15px; padding-right: 5px; }
+        .side-panel { flex: 1; display: flex; flex-direction: column; gap: 15px; overflow: hidden; }
+        
+        .card { background: var(--card); border-radius: 8px; padding: 15px; border: 1px solid var(--border); }
+        .card h3 { margin-top: 0; margin-bottom: 12px; font-size: 15px; color: #fff; display: flex; align-items: center; gap: 8px; }
+        
+        /* Таблиця */
+        .table-container { width: 100%; overflow-x: auto; }
+        table { width: 100%; border-collapse: collapse; font-size: 13px; min-width: 400px; }
+        th { text-align: left; color: #888; font-size: 11px; text-transform: uppercase; padding: 8px; border-bottom: 2px solid var(--border); }
+        td { padding: 8px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+        
+        .stat-badge { color: #aaa; font-family: 'Consolas', monospace; font-size: 12px; }
+        
+        /* Кнопки */
+        .btn { 
+            border: none; padding: 8px 12px; border-radius: 4px; cursor: pointer; 
+            background: #3a3a3a; color: #fff; transition: 0.2s; font-size: 12px; 
+            display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+            min-width: 40px;
+        }
+        .btn:hover { background: #555; }
+        .btn:active { transform: scale(0.95); }
+        .btn.active { background: var(--success); box-shadow: 0 0 12px rgba(46, 204, 113, 0.4); animation: pulse 1.5s infinite; color: #000; font-weight: bold; }
+        
+        .btn-stop { 
+            background: var(--danger); width: 100%; padding: 14px; font-weight: bold; 
+            font-size: 14px; text-transform: uppercase; border: none; color: white; 
+            cursor: pointer; border-radius: 4px; margin-top: auto;
+        }
+        .btn-stop:hover { background: #c0392b; }
+        
+        .btn-group { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 10px; }
+        
+        /* Термінал */
+        .terminal-card { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+        .console { 
+            background: #000; color: #00ff00; font-family: 'Consolas', 'Courier New', monospace; 
+            font-size: 12px; padding: 12px; flex: 1; overflow-y: auto; 
+            border-radius: 4px; border: 1px solid var(--border); line-height: 1.5; word-wrap: break-word;
+        }
+        
+        /* Скроллбари */
+        ::-webkit-scrollbar { width: 6px; }
+        ::-webkit-scrollbar-track { background: var(--bg); }
+        ::-webkit-scrollbar-thumb { background: #444; border-radius: 3px; }
+
+        @keyframes pulse { 0% { opacity: 1; } 50% { opacity: 0.7; } 100% { opacity: 1; } }
+
+        /* Адаптивність (Mobile / Tablet) */
+        @media (max-width: 1024px) {
+            body { height: auto; overflow: auto; flex-direction: column; padding: 10px; }
+            .main-panel, .side-panel { flex: none; width: 100%; overflow: visible; }
+            .main-panel { padding-right: 0; }
+            
+            .console { height: 400px; flex: none; }
+            .terminal-card { min-height: 480px; }
+            
+            .btn-group { grid-template-columns: 1fr 1fr; }
+            
+            td, th { padding: 10px 5px; }
+            .btn { padding: 10px; }
+        }
+
+        @media (max-width: 480px) {
+            .btn-group { grid-template-columns: 1fr; }
+            .card { padding: 12px; }
+            table { font-size: 12px; }
+        }
+    </style>
+</head>
+<body>
+
+<div class="main-panel">
+    <!-- Донори -->
+    <div class="card">
+        <h3><i class="fas fa-list-ul"></i> Локальні парсери (Донори)</h3>
+        <div class="table-container">
+            <table>
+                <thead>
+                    <tr>
+                        <th>Донор</th>
+                        <th>Links</th>
+                        <th>Check</th>
+                        <th>Books</th>
+                        <th>Статус БД</th>
+                    </tr>
+                </thead>
+                <tbody id="donors-list"></tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- Глобальні парсери -->
+    <div class="card">
+        <h3><i class="fas fa-globe"></i> Глобальні парсери</h3>
+        <div class="btn-group">
+            <button class="btn" id="parse:global:links" onclick="run('parse:global:links')"><i class="fas fa-link"></i> Global Links</button>
+            <button class="btn" id="check:global" onclick="run('check:global')"><i class="fas fa-search"></i> Global Check</button>
+            <button class="btn" id="parse:global:books" onclick="run('parse:global:books')"><i class="fas fa-book"></i> Global Books</button>
+            <button class="btn" id="parse:global:books:stock" onclick="run('parse:global:books:stock')"><i class="fas fa-box"></i> Books (Stock Only)</button>
+        </div>
+    </div>
+
+    <!-- Синхронізація -->
+    <div class="card">
+        <h3><i class="fas fa-sync-alt"></i> Синхронізація (Sky & Sheets)</h3>
+        <div class="btn-group">
+            <button class="btn" id="sync:sky-to-sheets" onclick="run('sync:sky-to-sheets')"><i class="fas fa-cloud-download-alt"></i> Sky -> Sheets</button>
+            <button class="btn" id="sync:sheets-to-sky" onclick="run('sync:sheets-to-sky')"><i class="fas fa-cloud-upload-alt"></i> Sheets -> Sky</button>
+            <button class="btn" id="sync:global" onclick="run('sync:global')"><i class="fas fa-retweet"></i> Global Sync</button>
+            <button class="btn" id="sync:donor-urls" onclick="run('sync:donor-urls')"><i class="fas fa-link"></i> Sync Donor URLs</button>
+        </div>
+    </div>
+
+    <!-- БД та Оптимізація -->
+    <div class="card">
+        <h3><i class="fas fa-database"></i> База та Оптимізація</h3>
+        <div class="btn-group">
+            <button class="btn" id="agg:price-stock" onclick="run('agg:price-stock')"><i class="fas fa-calculator"></i> Price Aggregator</button>
+            <button class="btn" id="db:normalize" onclick="run('db:normalize')"><i class="fas fa-broom"></i> Normalize DB</button>
+            <button class="btn" id="db:cleanup" onclick="run('db:cleanup')"><i class="fas fa-eraser"></i> Cleanup ISBNs</button>
+            <button class="btn" id="migrate:dbs" onclick="run('migrate:dbs')"><i class="fas fa-exchange-alt"></i> Migrate DBs</button>
+        </div>
+    </div>
+</div>
+
+<div class="side-panel">
+    <!-- Термінал -->
+    <div class="card terminal-card">
+        <h3><i class="fas fa-terminal"></i> Живий Лог (Київський час)</h3>
+        <div class="console" id="log-window"></div>
+        <button class="btn-stop" onclick="stop()"><i class="fas fa-power-off"></i> Зупинити процес</button>
+    </div>
+</div>
+
+<script>
+    const socket = io();
+    const donors = ['book-ye', 'yakaboo', 'knigoland', 'sens', 'mbooks', 'alpacabooks', 'book-ua', 'umnichka', 'mybookshelf'];
+    
+    const list = document.getElementById('donors-list');
+    donors.forEach(d => {
+        list.innerHTML += `
+            <tr>
+                <td><strong>${d}</strong></td>
+                <td><button class="btn" id="parse:${d}:links" onclick="run('parse:${d}:links')"><i class="fas fa-link"></i></button></td>
+                <td><button class="btn" id="check:${d}" onclick="run('check:${d}')"><i class="fas fa-check"></i></button></td>
+                <td><button class="btn" id="parse:${d}:books" onclick="run('parse:${d}:books')"><i class="fas fa-file-import"></i></button></td>
+                <td id="stat-${d}" class="stat-badge">...</td>
+            </tr>`;
+    });
+
+    socket.on('init', (data) => {
+        data.logs.forEach(msg => printLog(msg));
+        updateStatus(data.activeCmd);
+        updateStats(data.stats);
+    });
+
+    socket.on('console', (msg) => printLog(msg));
+    socket.on('status-change', (data) => updateStatus(data.activeCmd));
+    // Оновлюємо статистику динамічно, якщо сервер її надсилає
+    socket.on('stats-update', (stats) => updateStats(stats));
+
+    function run(cmd) { fetch(`/run/${cmd}`); }
+    function stop() { fetch('/stop'); }
+
+    function updateStats(stats) {
+        if (!stats) return;
+        for (const [d, info] of Object.entries(stats)) {
+            const statEl = document.getElementById(`stat-${d}`);
+            if (statEl) statEl.innerText = info;
+        }
+    }
+
+    function printLog(msg) {
+        const win = document.getElementById('log-window');
+        const isScrolledToBottom = win.scrollHeight - win.clientHeight <= win.scrollTop + 5;
+        
+        const line = document.createElement('div');
+        line.textContent = msg;
+        win.appendChild(line);
+        
+        if(isScrolledToBottom) {
+            win.scrollTop = win.scrollHeight;
+        }
+    }
+
+    function updateStatus(activeCmd) {
+        document.querySelectorAll('.btn').forEach(b => b.classList.remove('active'));
+        if (activeCmd) {
+            const safeId = activeCmd.replace(/:/g, '\\:');
+            const btn = document.querySelector(`#${safeId}`);
+            if (btn) btn.classList.add('active');
+        }
+    }
+</script>
+</body>
+</html>

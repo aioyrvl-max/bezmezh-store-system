@@ -1,0 +1,11 @@
+{
+  "name": "@book-eco/parser-mbooks",
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+	  "start:links": "node collector.js",
+	  "start:check": "node checker.js",
+	  "start:books": "node parser.js"
+	},
+  "dependencies": { "@book-eco/shared": "*" }
+}

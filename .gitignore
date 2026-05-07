@@ -1,0 +1,36 @@
+Залежності Node.js та кеш браузера (завжди ігноруємо)
+
+node_modules/
+.puppeteer-cache/
+
+Бази даних та кеш (щоб не ганяти гігабайти туди-сюди)
+
+data/
+parsers//*.db
+parsers//*.sqlite
+*.db
+*.sqlite
+
+Системні логи та дампи пам'яті
+
+logs/
+.log
+core
+npm-debug.log
+
+Змінні оточення (паролі, токени)
+credentials.json
+.env
+.env.local
+
+Папки налаштувань Docker (ТВ-бокс, Git)
+
+jellyfin_config/
+jellyfin_cache/
+gitea_data/
+cache/
+
+Системні файли macOS/Windows
+
+.DS_Store
+Thumbs.db
